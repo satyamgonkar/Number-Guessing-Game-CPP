@@ -1,5 +1,6 @@
 #include <chrono>
 #include <ctime>
+#include <iomanip>
 #include <iostream>
 #include <random>
 #include <string>
@@ -266,15 +267,21 @@ RoundOutcome playRound(const Difficulty& mode, int secret, int& attempts) {
         }
 
         if (guess < secret) {
-            if (guess + 1 > lowBound) {
+            cout << "Go Higher!";
+            if (guess < lowBound) {
+                cout << " (Tip: already ruled out — try "
+                     << lowBound << " to " << highBound << ".)";
+            } else {
                 lowBound = guess + 1;
             }
-            cout << "Go Higher!";
         } else {
-            if (guess - 1 < highBound) {
+            cout << "Go Lower!";
+            if (guess > highBound) {
+                cout << " (Tip: already ruled out — try "
+                     << lowBound << " to " << highBound << ".)";
+            } else {
                 highBound = guess - 1;
             }
-            cout << "Go Lower!";
         }
 
         if (closeThreshold > 0 && diff <= closeThreshold) {
@@ -298,6 +305,23 @@ void displayBestScores(const int bestScores[kModeCount]) {
         cout << "  none yet";
     }
     cout << "\n";
+}
+
+void displaySessionSummary(int roundsPlayed,
+                           int gamesWon,
+                           int gamesQuit,
+                           int totalWinningAttempts,
+                           const int bestScores[kModeCount]) {
+    cout << "\n=== Session Summary ===\n";
+    cout << "Rounds played: " << roundsPlayed
+         << " | Won: " << gamesWon
+         << " | Quit: " << gamesQuit << "\n";
+    if (gamesWon > 0) {
+        double average = static_cast<double>(totalWinningAttempts) / gamesWon;
+        cout << fixed << setprecision(1)
+             << "Average winning attempts: " << average << "\n";
+    }
+    displayBestScores(bestScores);
 }
 
 // Ask whether the player wants another round
@@ -326,6 +350,10 @@ int main() {
     mt19937 rng = createRng();
     int bestScores[kModeCount] = {0, 0, 0, 0};
     int round = 1;
+    int roundsPlayed = 0;
+    int gamesWon = 0;
+    int gamesQuit = 0;
+    int totalWinningAttempts = 0;
     bool playAgain = true;
 
     cout << "=== Number Guessing Game (C++) ===\n";
@@ -335,7 +363,7 @@ int main() {
 
         Difficulty mode;
         if (!selectDifficulty(mode)) {
-            cout << "\nGame exited. Thanks for playing!\n";
+            cout << "\nGame exited.\n";
             break;
         }
 
@@ -356,11 +384,17 @@ int main() {
             break;
         }
 
+        roundsPlayed++;
+
         if (outcome == RoundOutcome::Won) {
+            gamesWon++;
+            totalWinningAttempts += attempts;
             if (bestScores[mode.id] == 0 || attempts < bestScores[mode.id]) {
                 bestScores[mode.id] = attempts;
                 cout << "New best score for " << mode.name << " mode!\n";
             }
+        } else if (outcome == RoundOutcome::Quit) {
+            gamesQuit++;
         }
 
         displayBestScores(bestScores);
@@ -368,10 +402,14 @@ int main() {
         playAgain = askPlayAgain();
         if (playAgain) {
             round++;
-        } else {
-            cout << "Thanks for playing!\n";
         }
     }
+
+    if (roundsPlayed > 0) {
+        displaySessionSummary(
+            roundsPlayed, gamesWon, gamesQuit, totalWinningAttempts, bestScores);
+    }
+    cout << "Thanks for playing!\n";
 
     return 0;
 }
