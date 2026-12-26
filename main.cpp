@@ -64,6 +64,28 @@ Difficulty selectDifficulty() {
     return presets[1];
 }
 
+bool playRound(const Difficulty& mode, int secret) {
+    cout << "\nI picked a number between " << mode.minVal
+         << " and " << mode.maxVal << ". Can you guess it?\n";
+
+    while (true) {
+        int guess = 0;
+        cout << "Enter your guess: ";
+        if (!(cin >> guess)) {
+            return false;
+        }
+
+        if (guess < secret) {
+            cout << "Go Higher!\n";
+        } else if (guess > secret) {
+            cout << "Go Lower!\n";
+        } else {
+            cout << "Correct! The secret number was " << secret << ".\n";
+            return true;
+        }
+    }
+}
+
 int main() {
     mt19937 rng = createRng();
 
@@ -74,8 +96,8 @@ int main() {
 
     cout << "Mode: " << mode.name
          << " | Range: " << mode.minVal << " to " << mode.maxVal << "\n";
-    cout << "Secret number generated! (Preview disabled in gameplay)\n";
-    (void)secret;
+
+    playRound(mode, secret);
 
     return 0;
 }
