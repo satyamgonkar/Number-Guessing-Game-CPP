@@ -10,10 +10,13 @@ const int kCustomMinLimit = -1000000;
 const int kCustomMaxLimit = 1000000;
 
 struct Difficulty {
+    int id;
     string name;
     int minVal;
     int maxVal;
 };
+
+const int kModeCount = 4;
 
 enum class InputStatus {
     Ok,
@@ -141,9 +144,9 @@ InputStatus readIntInRange(const string& prompt,
 bool selectDifficulty(Difficulty& mode) {
     const int kPresetCount = 3;
     const Difficulty presets[kPresetCount] = {
-        {"Easy", 1, 50},
-        {"Medium", 1, 100},
-        {"Hard", 1, 500}
+        {0, "Easy", 1, 50},
+        {1, "Medium", 1, 100},
+        {2, "Hard", 1, 500}
     };
 
     cout << "\nSelect difficulty:\n";
@@ -188,11 +191,13 @@ bool selectDifficulty(Difficulty& mode) {
         return false;
     }
 
-    mode = {"Custom", minVal, maxVal};
+    mode = {3, "Custom", minVal, maxVal};
     return true;
 }
 
-RoundOutcome playRound(const Difficulty& mode, int secret) {
+RoundOutcome playRound(const Difficulty& mode, int secret, int& attempts) {
+    attempts = 0;
+
     cout << "\nI picked a number between " << mode.minVal
          << " and " << mode.maxVal << ". Can you guess it?\n";
 
@@ -206,43 +211,116 @@ RoundOutcome playRound(const Difficulty& mode, int secret) {
             true);
 
         if (status == InputStatus::Quit) {
-            cout << "Round ended. The secret number was " << secret << ".\n";
+            cout << "Round ended after " << attempts
+                 << " attempt(s). The secret number was " << secret << ".\n";
             return RoundOutcome::Quit;
         }
         if (status == InputStatus::EndOfInput) {
             return RoundOutcome::EndOfInput;
         }
 
+        attempts++;
+
         if (guess < secret) {
-            cout << "Go Higher!\n";
+            cout << "Go Higher! (Attempts: " << attempts << ")\n";
         } else if (guess > secret) {
-            cout << "Go Lower!\n";
+            cout << "Go Lower! (Attempts: " << attempts << ")\n";
         } else {
-            cout << "Correct! The secret number was " << secret << ".\n";
+            cout << "Correct! The secret number was " << secret
+                 << ". You got it in " << attempts
+                 << (attempts == 1 ? " attempt" : " attempts") << "!\n";
             return RoundOutcome::Won;
         }
     }
 }
 
+void displayBestScores(const int bestScores[kModeCount]) {
+    const string modeNames[kModeCount] = {"Easy", "Medium", "Hard", "Custom"};
+    cout << "Best scores:";
+    bool anyRecorded = false;
+    for (int i = 0; i < kModeCount; i++) {
+        if (bestScores[i] > 0) {
+            cout << "  " << modeNames[i] << ": " << bestScores[i];
+            anyRecorded = true;
+        }
+    }
+    if (!anyRecorded) {
+        cout << "  none yet";
+    }
+    cout << "\n";
+}
+
+// Ask whether the player wants another round
+bool askPlayAgain() {
+    string answer;
+
+    while (true) {
+        cout << "Play again? (y/n): ";
+        if (!getline(cin, answer)) {
+            return false;
+        }
+
+        answer = trim(answer);
+        if (answer == "y" || answer == "Y" || answer == "yes" || answer == "YES") {
+            return true;
+        }
+        if (answer == "n" || answer == "N" || answer == "no" || answer == "NO") {
+            return false;
+        }
+
+        cout << "Please enter 'y' or 'n'.\n";
+    }
+}
+
 int main() {
     mt19937 rng = createRng();
+    int bestScores[kModeCount] = {0, 0, 0, 0};
+    int round = 1;
+    bool playAgain = true;
 
     cout << "=== Number Guessing Game (C++) ===\n";
 
-    Difficulty mode;
-    if (!selectDifficulty(mode)) {
-        cout << "\nGame exited. Thanks for playing!\n";
-        return 0;
-    }
+    while (playAgain) {
+        cout << "\n--- Round " << round << " ---\n";
 
-    int secret = generateSecretNumber(rng, mode.minVal, mode.maxVal);
+        Difficulty mode;
+        if (!selectDifficulty(mode)) {
+            cout << "\nGame exited. Thanks for playing!\n";
+            break;
+        }
 
-    cout << "Mode: " << mode.name
-         << " | Range: " << mode.minVal << " to " << mode.maxVal << "\n";
+        int secret = generateSecretNumber(rng, mode.minVal, mode.maxVal);
 
-    RoundOutcome outcome = playRound(mode, secret);
-    if (outcome == RoundOutcome::Quit) {
-        cout << "Thanks for playing!\n";
+        cout << "Mode: " << mode.name
+             << " | Range: " << mode.minVal << " to " << mode.maxVal;
+        if (bestScores[mode.id] > 0) {
+            cout << " | Best: " << bestScores[mode.id]
+                 << (bestScores[mode.id] == 1 ? " attempt" : " attempts");
+        }
+        cout << "\n";
+
+        int attempts = 0;
+        RoundOutcome outcome = playRound(mode, secret, attempts);
+
+        if (outcome == RoundOutcome::EndOfInput) {
+            break;
+        }
+
+        if (outcome == RoundOutcome::Won) {
+            if (bestScores[mode.id] == 0 || attempts < bestScores[mode.id]) {
+                bestScores[mode.id] = attempts;
+                cout << "New best score for " << mode.name << " mode!\n";
+            }
+        }
+
+        displayBestScores(bestScores);
+
+        playAgain = askPlayAgain();
+        if (playAgain) {
+            round++;
+        } else {
+            cout << "Thanks for playing!\n";
+        }
     }
 
     return 0;
