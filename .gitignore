@@ -1,0 +1,14 @@
+# Compiled binaries
+*.exe
+*.out
+*.o
+number_guess
+build/
+
+# Private internal notes (local only)
+PROJECT_NOTES.md
+
+# Editor / OS
+.vscode/
+.DS_Store
+Thumbs.db
