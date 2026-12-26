@@ -195,16 +195,39 @@ bool selectDifficulty(Difficulty& mode) {
     return true;
 }
 
+// Exact worst-case guess count for binary search over [minVal, maxVal]
+int calculateBinarySearchPar(int minVal, int maxVal) {
+    long long span = static_cast<long long>(maxVal) - static_cast<long long>(minVal) + 1;
+    int guesses = 0;
+    while (span > 0) {
+        guesses++;
+        span /= 2;
+    }
+    return guesses;
+}
+
 RoundOutcome playRound(const Difficulty& mode, int secret, int& attempts) {
     attempts = 0;
+    int lowBound = mode.minVal;
+    int highBound = mode.maxVal;
+    long long span = static_cast<long long>(mode.maxVal) - static_cast<long long>(mode.minVal) + 1;
+    int par = calculateBinarySearchPar(mode.minVal, mode.maxVal);
+    long long closeThreshold = (span >= 10) ? (span / 20) : 0;
+    if (span >= 10 && closeThreshold < 1) {
+        closeThreshold = 1;
+    }
 
     cout << "\nI picked a number between " << mode.minVal
-         << " and " << mode.maxVal << ". Can you guess it?\n";
+         << " and " << mode.maxVal
+         << ". (Binary-search par: " << par
+         << (par == 1 ? " attempt" : " attempts") << ")\n";
 
     while (true) {
         int guess = 0;
+        string prompt = "Guess [" + to_string(lowBound) + " to " + to_string(highBound)
+                        + "] (or 'q' to quit): ";
         InputStatus status = readIntInRange(
-            "Enter your guess (or 'q' to quit): ",
+            prompt,
             mode.minVal,
             mode.maxVal,
             guess,
@@ -212,7 +235,8 @@ RoundOutcome playRound(const Difficulty& mode, int secret, int& attempts) {
 
         if (status == InputStatus::Quit) {
             cout << "Round ended after " << attempts
-                 << " attempt(s). The secret number was " << secret << ".\n";
+                 << (attempts == 1 ? " attempt" : " attempts")
+                 << ". The secret number was " << secret << ".\n";
             return RoundOutcome::Quit;
         }
         if (status == InputStatus::EndOfInput) {
@@ -221,16 +245,42 @@ RoundOutcome playRound(const Difficulty& mode, int secret, int& attempts) {
 
         attempts++;
 
-        if (guess < secret) {
-            cout << "Go Higher! (Attempts: " << attempts << ")\n";
-        } else if (guess > secret) {
-            cout << "Go Lower! (Attempts: " << attempts << ")\n";
-        } else {
+        if (guess == secret) {
             cout << "Correct! The secret number was " << secret
                  << ". You got it in " << attempts
                  << (attempts == 1 ? " attempt" : " attempts") << "!\n";
+            if (attempts < par) {
+                cout << "Awesome! Beat binary-search par (" << par << ").\n";
+            } else if (attempts == par) {
+                cout << "Nice! Matched binary-search par (" << par << ").\n";
+            } else {
+                cout << "Binary-search par for this range is " << par
+                     << " attempts.\n";
+            }
             return RoundOutcome::Won;
         }
+
+        long long diff = static_cast<long long>(secret) - static_cast<long long>(guess);
+        if (diff < 0) {
+            diff = -diff;
+        }
+
+        if (guess < secret) {
+            if (guess + 1 > lowBound) {
+                lowBound = guess + 1;
+            }
+            cout << "Go Higher!";
+        } else {
+            if (guess - 1 < highBound) {
+                highBound = guess - 1;
+            }
+            cout << "Go Lower!";
+        }
+
+        if (closeThreshold > 0 && diff <= closeThreshold) {
+            cout << " (Very close!)";
+        }
+        cout << " [Attempts: " << attempts << "]\n";
     }
 }
 
