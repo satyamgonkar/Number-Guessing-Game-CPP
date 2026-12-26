@@ -1,14 +1,12 @@
-#include <chrono>
-#include <ctime>
 #include <iomanip>
 #include <iostream>
-#include <random>
 #include <string>
 
 using namespace std;
 
 const int kCustomMinLimit = -1000000;
 const int kCustomMaxLimit = 1000000;
+const int kModeCount = 4;
 
 struct Difficulty {
     int id;
@@ -17,33 +15,25 @@ struct Difficulty {
     int maxVal;
 };
 
-const int kModeCount = 4;
-
 enum class InputStatus {
     Ok,
     Quit,
     EndOfInput
 };
 
-enum class RoundOutcome {
-    Won,
+enum class YesNoStatus {
+    Yes,
+    No,
     Quit,
     EndOfInput
 };
 
-// Seed Mersenne Twister using clock time to avoid MinGW GCC 6.x deterministic random_device
-mt19937 createRng() {
-    auto clockSeed = static_cast<unsigned long long>(
-        chrono::high_resolution_clock::now().time_since_epoch().count());
-    auto timeSeed = static_cast<unsigned long long>(time(nullptr));
-    unsigned int seed = static_cast<unsigned int>(clockSeed ^ (timeSeed << 16));
-    return mt19937(seed);
-}
-
-int generateSecretNumber(mt19937& rng, int minVal, int maxVal) {
-    uniform_int_distribution<int> dist(minVal, maxVal);
-    return dist(rng);
-}
+enum class RoundOutcome {
+    GuessedRight,
+    Mismatch,
+    Quit,
+    EndOfInput
+};
 
 // Remove leading and trailing spaces, tabs, or carriage returns
 string trim(string text) {
@@ -58,7 +48,16 @@ string trim(string text) {
     return text;
 }
 
-// Strictly parse a signed base-10 integer without overflowing
+string toLowerAscii(string text) {
+    for (size_t i = 0; i < text.size(); i++) {
+        if (text[i] >= 'A' && text[i] <= 'Z') {
+            text[i] = static_cast<char>(text[i] - 'A' + 'a');
+        }
+    }
+    return text;
+}
+
+// Strictly parse a signed base-10 integer within [kCustomMinLimit, kCustomMaxLimit]
 bool parseInt(const string& text, int& value) {
     if (text.empty()) {
         return false;
@@ -116,7 +115,7 @@ InputStatus readIntInRange(const string& prompt,
         }
 
         line = trim(line);
-        if (allowQuit && (line == "q" || line == "Q")) {
+        if (allowQuit && toLowerAscii(line) == "q") {
             return InputStatus::Quit;
         }
 
@@ -142,6 +141,46 @@ InputStatus readIntInRange(const string& prompt,
     }
 }
 
+YesNoStatus readYesNo(const string& prompt, bool allowQuit) {
+    string line;
+
+    while (true) {
+        cout << prompt;
+        if (!getline(cin, line)) {
+            return YesNoStatus::EndOfInput;
+        }
+
+        line = toLowerAscii(trim(line));
+        if (allowQuit && (line == "q" || line == "quit")) {
+            return YesNoStatus::Quit;
+        }
+        if (line == "y" || line == "yes") {
+            return YesNoStatus::Yes;
+        }
+        if (line == "n" || line == "no") {
+            return YesNoStatus::No;
+        }
+
+        cout << "Please enter 'y' or 'n'";
+        if (allowQuit) {
+            cout << " (or 'q' to quit)";
+        }
+        cout << ".\n";
+    }
+}
+
+// Exact worst-case yes/no range questions: ceil(log2(maxVal - minVal + 1))
+int calculateMaxQuestions(int minVal, int maxVal) {
+    long long span = static_cast<long long>(maxVal) - static_cast<long long>(minVal) + 1;
+    int questions = 0;
+    long long power = 1;
+    while (power < span) {
+        power *= 2;
+        questions++;
+    }
+    return questions;
+}
+
 bool selectDifficulty(Difficulty& mode) {
     const int kPresetCount = 3;
     const Difficulty presets[kPresetCount] = {
@@ -150,7 +189,7 @@ bool selectDifficulty(Difficulty& mode) {
         {2, "Hard", 1, 500}
     };
 
-    cout << "\nSelect difficulty:\n";
+    cout << "\nChoose a range for your number:\n";
     for (int i = 0; i < kPresetCount; i++) {
         cout << "  " << (i + 1) << ". " << presets[i].name
              << " (" << presets[i].minVal << "-" << presets[i].maxVal << ")\n";
@@ -196,104 +235,96 @@ bool selectDifficulty(Difficulty& mode) {
     return true;
 }
 
-// Exact worst-case guess count for binary search over [minVal, maxVal]
-int calculateBinarySearchPar(int minVal, int maxVal) {
-    long long span = static_cast<long long>(maxVal) - static_cast<long long>(minVal) + 1;
-    int guesses = 0;
-    while (span > 0) {
-        guesses++;
-        span /= 2;
+InputStatus waitUntilReady(const Difficulty& mode, int maxQuestions) {
+    cout << "\nThink of a number between " << mode.minVal
+         << " and " << mode.maxVal << " (keep it secret!).\n";
+    cout << "I will find it in at most " << maxQuestions
+         << (maxQuestions == 1 ? " question" : " questions") << ".\n";
+    cout << "Press Enter when you are ready (or 'q' to quit): ";
+
+    string line;
+    if (!getline(cin, line)) {
+        return InputStatus::EndOfInput;
     }
-    return guesses;
+    if (toLowerAscii(trim(line)) == "q") {
+        return InputStatus::Quit;
+    }
+    return InputStatus::Ok;
 }
 
-RoundOutcome playRound(const Difficulty& mode, int secret, int& attempts) {
-    attempts = 0;
-    int lowBound = mode.minVal;
-    int highBound = mode.maxVal;
-    long long span = static_cast<long long>(mode.maxVal) - static_cast<long long>(mode.minVal) + 1;
-    int par = calculateBinarySearchPar(mode.minVal, mode.maxVal);
-    long long closeThreshold = (span >= 10) ? (span / 20) : 0;
-    if (span >= 10 && closeThreshold < 1) {
-        closeThreshold = 1;
-    }
+RoundOutcome playRound(const Difficulty& mode, int& questionsAsked) {
+    int low = mode.minVal;
+    int high = mode.maxVal;
+    questionsAsked = 0;
 
-    cout << "\nI picked a number between " << mode.minVal
-         << " and " << mode.maxVal
-         << ". (Binary-search par: " << par
-         << (par == 1 ? " attempt" : " attempts") << ")\n";
+    cout << "\n";
 
-    while (true) {
-        int guess = 0;
-        string prompt = "Guess [" + to_string(lowBound) + " to " + to_string(highBound)
-                        + "] (or 'q' to quit): ";
-        InputStatus status = readIntInRange(
-            prompt,
-            mode.minVal,
-            mode.maxVal,
-            guess,
-            true);
+    while (low < high) {
+        int mid = low + (high - low) / 2;
+        questionsAsked++;
 
-        if (status == InputStatus::Quit) {
-            cout << "Round ended after " << attempts
-                 << (attempts == 1 ? " attempt" : " attempts")
-                 << ". The secret number was " << secret << ".\n";
+        cout << "Q" << questionsAsked
+             << " | Current range: " << low << " to " << high << "\n";
+
+        string prompt;
+        if (low == mid) {
+            prompt = "Is your number " + to_string(low) + "? (y/n, or 'q' to quit): ";
+        } else {
+            prompt = "Is your number between " + to_string(low) + " and "
+                     + to_string(mid) + "? (y/n, or 'q' to quit): ";
+        }
+
+        YesNoStatus answer = readYesNo(prompt, true);
+        if (answer == YesNoStatus::Quit) {
+            cout << "Round cancelled after " << questionsAsked
+                 << (questionsAsked == 1 ? " question" : " questions") << ".\n";
             return RoundOutcome::Quit;
         }
-        if (status == InputStatus::EndOfInput) {
+        if (answer == YesNoStatus::EndOfInput) {
             return RoundOutcome::EndOfInput;
         }
 
-        attempts++;
-
-        if (guess == secret) {
-            cout << "Correct! The secret number was " << secret
-                 << ". You got it in " << attempts
-                 << (attempts == 1 ? " attempt" : " attempts") << "!\n";
-            if (attempts < par) {
-                cout << "Awesome! Beat binary-search par (" << par << ").\n";
-            } else if (attempts == par) {
-                cout << "Nice! Matched binary-search par (" << par << ").\n";
-            } else {
-                cout << "Binary-search par for this range is " << par
-                     << " attempts.\n";
-            }
-            return RoundOutcome::Won;
+        if (low == mid && answer == YesNoStatus::Yes) {
+            cout << "\nGot it! Your number is " << low << "!\n";
+            cout << "Found in " << questionsAsked
+                 << (questionsAsked == 1 ? " question" : " questions") << ".\n";
+            return RoundOutcome::GuessedRight;
         }
 
-        long long diff = static_cast<long long>(secret) - static_cast<long long>(guess);
-        if (diff < 0) {
-            diff = -diff;
-        }
-
-        if (guess < secret) {
-            cout << "Go Higher!";
-            if (guess < lowBound) {
-                cout << " (Tip: already ruled out — try "
-                     << lowBound << " to " << highBound << ".)";
-            } else {
-                lowBound = guess + 1;
-            }
+        if (answer == YesNoStatus::Yes) {
+            high = mid;
         } else {
-            cout << "Go Lower!";
-            if (guess > highBound) {
-                cout << " (Tip: already ruled out — try "
-                     << lowBound << " to " << highBound << ".)";
-            } else {
-                highBound = guess - 1;
-            }
+            low = mid + 1;
         }
 
-        if (closeThreshold > 0 && diff <= closeThreshold) {
-            cout << " (Very close!)";
+        if (low < high) {
+            cout << "Okay! New range: " << low << " to " << high << ".\n\n";
         }
-        cout << " [Attempts: " << attempts << "]\n";
     }
+
+    cout << "\nOnly one number is left in the range: " << low << "!\n";
+    YesNoStatus confirm = readYesNo(
+        "Is your number " + to_string(low) + "? (y/n): ", false);
+    if (confirm == YesNoStatus::EndOfInput) {
+        return RoundOutcome::EndOfInput;
+    }
+
+    if (confirm == YesNoStatus::Yes) {
+        cout << "Got it! Your number is " << low << "!\n";
+        cout << "Found in " << questionsAsked
+             << (questionsAsked == 1 ? " question" : " questions") << ".\n";
+        return RoundOutcome::GuessedRight;
+    }
+
+    cout << "Hmm, your answers didn't leave any other number between "
+         << mode.minVal << " and " << mode.maxVal << ".\n";
+    cout << "Try again and double-check each yes/no answer!\n";
+    return RoundOutcome::Mismatch;
 }
 
 void displayBestScores(const int bestScores[kModeCount]) {
     const string modeNames[kModeCount] = {"Easy", "Medium", "Hard", "Custom"};
-    cout << "Best scores:";
+    cout << "Fewest questions:";
     bool anyRecorded = false;
     for (int i = 0; i < kModeCount; i++) {
         if (bestScores[i] > 0) {
@@ -308,55 +339,36 @@ void displayBestScores(const int bestScores[kModeCount]) {
 }
 
 void displaySessionSummary(int roundsPlayed,
-                           int gamesWon,
-                           int gamesQuit,
-                           int totalWinningAttempts,
+                           int guessedRight,
+                           int mismatches,
+                           int roundsQuit,
+                           int totalCorrectQuestions,
                            const int bestScores[kModeCount]) {
     cout << "\n=== Session Summary ===\n";
     cout << "Rounds played: " << roundsPlayed
-         << " | Won: " << gamesWon
-         << " | Quit: " << gamesQuit << "\n";
-    if (gamesWon > 0) {
-        double average = static_cast<double>(totalWinningAttempts) / gamesWon;
+         << " | Guessed right: " << guessedRight
+         << " | Mismatches: " << mismatches
+         << " | Quit: " << roundsQuit << "\n";
+    if (guessedRight > 0) {
+        double average = static_cast<double>(totalCorrectQuestions) / guessedRight;
         cout << fixed << setprecision(1)
-             << "Average winning attempts: " << average << "\n";
+             << "Average questions: " << average << "\n";
     }
     displayBestScores(bestScores);
 }
 
-// Ask whether the player wants another round
-bool askPlayAgain() {
-    string answer;
-
-    while (true) {
-        cout << "Play again? (y/n): ";
-        if (!getline(cin, answer)) {
-            return false;
-        }
-
-        answer = trim(answer);
-        if (answer == "y" || answer == "Y" || answer == "yes" || answer == "YES") {
-            return true;
-        }
-        if (answer == "n" || answer == "N" || answer == "no" || answer == "NO") {
-            return false;
-        }
-
-        cout << "Please enter 'y' or 'n'.\n";
-    }
-}
-
 int main() {
-    mt19937 rng = createRng();
     int bestScores[kModeCount] = {0, 0, 0, 0};
     int round = 1;
     int roundsPlayed = 0;
-    int gamesWon = 0;
-    int gamesQuit = 0;
-    int totalWinningAttempts = 0;
+    int guessedRight = 0;
+    int mismatches = 0;
+    int roundsQuit = 0;
+    int totalCorrectQuestions = 0;
     bool playAgain = true;
 
     cout << "=== Number Guessing Game (C++) ===\n";
+    cout << "Think of a number, and I will narrow the range to find it!\n";
 
     while (playAgain) {
         cout << "\n--- Round " << round << " ---\n";
@@ -367,47 +379,52 @@ int main() {
             break;
         }
 
-        int secret = generateSecretNumber(rng, mode.minVal, mode.maxVal);
-
-        cout << "Mode: " << mode.name
-             << " | Range: " << mode.minVal << " to " << mode.maxVal;
-        if (bestScores[mode.id] > 0) {
-            cout << " | Best: " << bestScores[mode.id]
-                 << (bestScores[mode.id] == 1 ? " attempt" : " attempts");
+        int maxQuestions = calculateMaxQuestions(mode.minVal, mode.maxVal);
+        InputStatus ready = waitUntilReady(mode, maxQuestions);
+        if (ready != InputStatus::Ok) {
+            cout << "\nGame exited.\n";
+            break;
         }
-        cout << "\n";
 
-        int attempts = 0;
-        RoundOutcome outcome = playRound(mode, secret, attempts);
-
+        int questionsAsked = 0;
+        RoundOutcome outcome = playRound(mode, questionsAsked);
         if (outcome == RoundOutcome::EndOfInput) {
             break;
         }
 
         roundsPlayed++;
 
-        if (outcome == RoundOutcome::Won) {
-            gamesWon++;
-            totalWinningAttempts += attempts;
-            if (bestScores[mode.id] == 0 || attempts < bestScores[mode.id]) {
-                bestScores[mode.id] = attempts;
-                cout << "New best score for " << mode.name << " mode!\n";
+        if (outcome == RoundOutcome::GuessedRight) {
+            guessedRight++;
+            totalCorrectQuestions += questionsAsked;
+            if (bestScores[mode.id] == 0 || questionsAsked < bestScores[mode.id]) {
+                bestScores[mode.id] = questionsAsked;
+                cout << "New best for " << mode.name << " mode!\n";
             }
+        } else if (outcome == RoundOutcome::Mismatch) {
+            mismatches++;
         } else if (outcome == RoundOutcome::Quit) {
-            gamesQuit++;
+            roundsQuit++;
         }
 
         displayBestScores(bestScores);
 
-        playAgain = askPlayAgain();
-        if (playAgain) {
+        YesNoStatus replay = readYesNo("Play again? (y/n): ", false);
+        if (replay == YesNoStatus::Yes) {
             round++;
+        } else {
+            playAgain = false;
         }
     }
 
     if (roundsPlayed > 0) {
         displaySessionSummary(
-            roundsPlayed, gamesWon, gamesQuit, totalWinningAttempts, bestScores);
+            roundsPlayed,
+            guessedRight,
+            mismatches,
+            roundsQuit,
+            totalCorrectQuestions,
+            bestScores);
     }
     cout << "Thanks for playing!\n";
 
