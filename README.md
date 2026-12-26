@@ -2,32 +2,34 @@
 
 A beginner-friendly command-line Number Guessing Game written in C++ using a single `main.cpp` file with zero external dependencies.
 
+You think of a secret number, and the computer narrows the range using binary search (`"Is your number between X and Y?"`) until only your number remains.
+
 ## Features
 
-- Four modes: **Easy** (`1–50`), **Medium** (`1–100`), **Hard** (`1–500`), and **Custom range** (`-1,000,000` to `1,000,000`)
-- Clock-seeded `std::mt19937` random number generator (safe on MinGW GCC 6.x as well as modern compilers)
-- Dynamic **Go Higher!** / **Go Lower!** hints with live narrowed bounds and a **Very close!** proximity cue
-- Exact worst-case **binary-search par** calculation and comparison on every win
-- Strict input validation rejecting non-numeric values, decimals, out-of-range numbers, and oversized inputs without crashing
-- Attempt counter, per-mode best scores, replay loop, and end-of-session summary
+- Four range presets: **Easy** (`1–50`), **Medium** (`1–100`), **Hard** (`1–500`), and **Custom range** (`-1,000,000` to `1,000,000`)
+- Prompts you to think of a secret number, then repeatedly asks whether it lies in the lower half of the current range
+- Displays the updated narrowed range after every `y` / `n` answer and switches to a direct question when two numbers remain
+- Exact worst-case question bound (`ceil(log2(range))`) shown before each round starts
+- Final confirmation check that catches inconsistent answers cleanly
+- Input validation, `'q'` quit option, fewest-questions tracking per mode, replay loop, and session summary
 
-## Difficulty Modes
+## Range Modes
 
-| Option | Mode | Range | Binary-Search Par |
-|--------|------|-------|-------------------|
-| `1` | Easy | `1` to `50` | `6` attempts |
-| `2` | Medium | `1` to `100` | `7` attempts |
-| `3` | Hard | `1` to `500` | `9` attempts |
+| Option | Mode | Range | Max Questions |
+|--------|------|-------|---------------|
+| `1` | Easy | `1` to `50` | `6` |
+| `2` | Medium | `1` to `100` | `7` |
+| `3` | Hard | `1` to `500` | `9` |
 | `4` | Custom | User-defined (`min < max`) | Calculated automatically |
 
 ## Controls
 
 | Input | Action |
 |-------|--------|
-| `1`–`4` | Select a difficulty mode |
-| Whole number | Submit a guess within the selected range |
-| `q` | Quit the current round (reveals the secret number) or exit the menu |
-| `y` / `n` | Play another round or exit with a session summary |
+| `1`–`4` | Select a range mode |
+| `Enter` | Start once you have your secret number in mind |
+| `y` / `n` | Answer whether your number is in the asked range (or replay at the end) |
+| `q` | Quit the current round or exit at the menu/ready prompt |
 
 ## Build & Run
 
